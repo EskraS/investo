@@ -28,13 +28,20 @@ from metrics import (
 INITIAL_CASH = 10_000.0
 
 
-def run_backtest(df, fast: int, slow: int, commission_pct: float, position_pct: float = 5.0):
+def run_backtest(
+    df,
+    fast: int,
+    slow: int,
+    commission_pct: float,
+    position_pct: float = 5.0,
+    initial_capital: float = INITIAL_CASH,
+):
     """Run the simulation on `df` (output of data.get_ohlcv).
 
     Returns a dict with keys: equity_curve, trades, price, metrics.
     No ticker/params here — main.py wraps those around this dict.
 
-    equity_curve: [{date, strategy, buyhold}] — both start at INITIAL_CASH.
+    equity_curve: [{date, strategy, buyhold}] — both start at initial_capital.
     trades: [{entry_date, entry_price, exit_date, exit_price, return_pct,
              forced_close}] — fills are opens, except a forced exit (last close).
     price: [{date, open, close}] — one row per bar, ascending.
@@ -42,6 +49,7 @@ def run_backtest(df, fast: int, slow: int, commission_pct: float, position_pct: 
     """
     rate = commission_pct / 100
     size = position_pct / 100
+    starting_equity = float(initial_capital)
 
     df = df.reset_index(drop=True)
     dates = df["date"].dt.strftime("%Y-%m-%d").tolist()
@@ -51,7 +59,7 @@ def run_backtest(df, fast: int, slow: int, commission_pct: float, position_pct: 
     # NaN SMAs compare as False, so no signal can fire before both exist.
     above = (df["close"].rolling(fast).mean() > df["close"].rolling(slow).mean()).tolist()
 
-    cash = INITIAL_CASH
+    cash = starting_equity
     shares = 0.0
     entry = None
     pending = None
@@ -101,7 +109,7 @@ def run_backtest(df, fast: int, slow: int, commission_pct: float, position_pct: 
 
     first_close = closes[0]
     equity_curve = [
-        {"date": d, "strategy": s, "buyhold": INITIAL_CASH * c / first_close}
+        {"date": d, "strategy": s, "buyhold": starting_equity * c / first_close}
         for d, s, c in zip(dates, strategy, closes)
     ]
     price = [{"date": d, "open": o, "close": c} for d, o, c in zip(dates, opens, closes)]

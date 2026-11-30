@@ -10,8 +10,6 @@ The fake frame uses the same columns as data.get_ohlcv:
 date, open, high, low, close, volume — ascending, no NaN rows.
 """
 
-#delete everything above (for later)
-
 import math
 
 import pandas as pd
@@ -343,5 +341,75 @@ def test_custom_initial_capital_scales_equity_and_validates():
          ))
       assert exc.value.status_code == 400
       assert "initial_capital" in exc.value.detail
+
+
+def test_engine_returns_sma_series():
+   df = make_ohlcv()
+   result = run_backtest(df, fast=2, slow=3, commission_pct=0.05, position_pct=5)
+   assert "sma" in result
+   assert len(result["sma"]["fast"]) == len(df) - 1
+   assert len(result["sma"]["slow"]) == len(df) - 2
+   assert result["sma"]["fast"][0]["value"] == pytest.approx((7 + 9) / 2)
+   assert result["sma"]["slow"][0]["value"] == pytest.approx((7 + 9 + 6) / 3)
+
+
+def test_date_range_filtering_and_validation(monkeypatch):
+   import main
+   monkeypatch.setattr(main, "get_ohlcv", lambda _ticker: make_ohlcv())
+
+   with pytest.raises(HTTPException) as bad_fmt:
+      backtest(BacktestRequest(
+         ticker="aapl.us", fast=2, slow=3, start_date="2026/01/01"
+      ))
+   assert bad_fmt.value.status_code == 400
+
+   with pytest.raises(HTTPException) as bad_order:
+      backtest(BacktestRequest(
+         ticker="aapl.us", fast=2, slow=3, start_date="2026-01-15", end_date="2026-01-10"
+      ))
+   assert bad_order.value.status_code == 400
+
+   with pytest.raises(HTTPException) as too_short:
+      backtest(BacktestRequest(
+         ticker="aapl.us", fast=2, slow=10, start_date="2026-01-20", end_date="2026-01-28"
+      ))
+   assert too_short.value.status_code == 400
+
+   filtered = backtest(BacktestRequest(
+      ticker="aapl.us", fast=2, slow=3, start_date="2026-01-05", end_date="2026-01-20"
+   ))
+   assert filtered["params"]["start_date"] == "2026-01-05"
+   assert filtered["params"]["end_date"] == "2026-01-20"
+   assert all("2026-01-05" <= row["date"] <= "2026-01-20" for row in filtered["price"])
+
+
+def test_tickers_quotes_and_contact_endpoints(tmp_path, monkeypatch):
+   import data
+   import main
+
+   tickers_payload = main.list_tickers()
+   assert len(tickers_payload["tickers"]) == 10
+   assert [t["value"] for t in tickers_payload["tickers"]] == data.TICKERS
+
+   monkeypatch.setattr(data, "get_ohlcv", lambda _ticker: make_ohlcv())
+   quotes_payload = main.list_quotes()
+   assert len(quotes_payload["quotes"]) == 10
+   first_q = quotes_payload["quotes"][0]
+   assert set(first_q.keys()) == {"id", "value", "symbol", "name", "price", "change", "low", "high", "spark"}
+   assert len(first_q["spark"]) == 8
+
+   monkeypatch.setattr(main, "CONTACT_DB_PATH", tmp_path / "contact.db")
+   with pytest.raises(HTTPException) as bad_email:
+      main.submit_contact(main.ContactRequest(email="not-an-email", message="hi"))
+   assert bad_email.value.status_code == 400
+
+   with pytest.raises(HTTPException) as empty_msg:
+      main.submit_contact(main.ContactRequest(email="user@example.com", message="   "))
+   assert empty_msg.value.status_code == 400
+
+   saved = main.submit_contact(main.ContactRequest(email="user@example.com", message="Test feedback"))
+   assert saved["status"] == "saved"
+   assert saved["id"] == 1
+
 
 

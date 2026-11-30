@@ -130,7 +130,7 @@ const PILLARS = [
   },
 ]
 
-export default function AboutSection() {
+export default function AboutSection({ onApplyPositionPct }) {
   const sectionRef = useRef(null)
   const stageRef = useRef(null)
   const canvasRef = useRef(null)
@@ -142,7 +142,7 @@ export default function AboutSection() {
   const sliderTrackRef = useRef(null)
 
   const [activePillar, setActivePillar] = useState(0)
-  const [riskPct, setRiskPct] = useState(1.5)
+  const [riskPct, setRiskPct] = useState(5.0)
   const [isScrubbing, setIsScrubbing] = useState(false)
   const [pointerGlow, setPointerGlow] = useState({ x: 50, y: 50, active: false })
 
@@ -439,15 +439,15 @@ export default function AboutSection() {
 
   const currentPillar = PILLARS[activePillar]
   const consecutiveBuffer = Math.max(3, Math.floor(15 / riskPct))
-  const riskNorm = clamp(((riskPct - 0.5) / 4.5) * 100, 0, 100)
+  const riskNorm = clamp(((riskPct - 1.0) / 4.0) * 100, 0, 100)
 
   function updateRiskFromPointer(clientX) {
     const track = sliderTrackRef.current
     if (!track) return
     const rect = track.getBoundingClientRect()
     const ratio = clamp((clientX - rect.left) / rect.width, 0, 1)
-    const stepped = Math.round((0.5 + ratio * 4.5) * 10) / 10
-    setRiskPct(clamp(stepped, 0.5, 5.0))
+    const stepped = Math.round((1.0 + ratio * 4.0) * 2) / 2
+    setRiskPct(clamp(stepped, 1.0, 5.0))
   }
 
   function handleSliderPointerDown(e) {
@@ -473,10 +473,10 @@ export default function AboutSection() {
   function handleSliderKeyDown(e) {
     if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
       e.preventDefault()
-      setRiskPct((v) => clamp(Math.round((v + 0.1) * 10) / 10, 0.5, 5.0))
+      setRiskPct((v) => clamp(Math.round((v + 0.5) * 2) / 2, 1.0, 5.0))
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
       e.preventDefault()
-      setRiskPct((v) => clamp(Math.round((v - 0.1) * 10) / 10, 0.5, 5.0))
+      setRiskPct((v) => clamp(Math.round((v - 0.5) * 2) / 2, 1.0, 5.0))
     }
   }
 
@@ -615,7 +615,7 @@ export default function AboutSection() {
                 role="slider"
                 tabIndex={0}
                 aria-labelledby="risk-dial-label"
-                aria-valuemin={0.5}
+                aria-valuemin={1.0}
                 aria-valuemax={5.0}
                 aria-valuenow={riskPct}
                 data-cursor="hover"
@@ -644,6 +644,19 @@ export default function AboutSection() {
                   style={{ left: `${riskNorm}%` }}
                 />
               </div>
+
+              {onApplyPositionPct && (
+                <div className="mt-2.5 flex justify-end">
+                  <button
+                    type="button"
+                    data-cursor="hover"
+                    onClick={() => onApplyPositionPct(riskPct)}
+                    className="cursor-pointer rounded-full border border-[#EDE8DF]/18 px-3 py-1 font-['Spline_Sans_Mono',ui-monospace,monospace] text-[9.5px] tracking-[0.14em] uppercase text-[#EDE8DF]/75 transition-colors duration-150 hover:border-[#EDE8DF]/45 hover:text-[#EDE8DF]"
+                  >
+                    Apply {riskPct.toFixed(1)}% to backtester →
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 

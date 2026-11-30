@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import BacktestForm, { TICKER_OPTIONS } from './BacktestForm'
 import EquityChart from './EquityChart'
 import { MetricsComparisonCard, MetricsKpiGrid } from './MetricsPanel'
@@ -23,7 +23,7 @@ const NAV_ITEMS = [
 
 const STRATEGY_PRESETS = [
   { id: 'momentum', label: 'Momentum', pair: '10 / 30', fast: 10, slow: 30, position_pct: 25 },
-  { id: 'classic', label: 'Classic', pair: '20 / 50', fast: 20, slow: 50, position_pct: 50 },
+  { id: 'classic', label: 'Classic', pair: '20 / 50', fast: 20, slow: 50, position_pct: 5 },
   { id: 'golden', label: 'Golden', pair: '50 / 200', fast: 50, slow: 200, position_pct: 50 },
 ]
 
@@ -263,6 +263,31 @@ function TradeLedgerCard({ trades, maxHeight = 260, allowForcedFilter = false })
   )
 }
 
+function buildValidRunPayload(cfg) {
+  const fast = Number(cfg.fast)
+  const slow = Number(cfg.slow)
+  const pos = Number(cfg.position_pct)
+  const cap = Number(cfg.initial_capital)
+  const comm = Number(cfg.commission_pct)
+  if (!Number.isInteger(fast) || !Number.isInteger(slow) || fast < 2 || slow > 200 || fast >= slow) {
+    return null
+  }
+  if (!Number.isFinite(pos) || pos < 1 || pos > 100) return null
+  if (!Number.isFinite(cap) || cap < 100 || cap > 100000000) return null
+  if (!Number.isFinite(comm) || comm < 0 || comm > 1) return null
+  if (cfg.start_date && cfg.end_date && cfg.start_date >= cfg.end_date) return null
+  return {
+    ticker: cfg.ticker,
+    fast,
+    slow,
+    commission_pct: comm,
+    position_pct: pos,
+    initial_capital: cap,
+    start_date: cfg.start_date || null,
+    end_date: cfg.end_date || null,
+  }
+}
+
 /**
  * Framed dark trading terminal aligned with Project Meridian's Obsidian (#0d0f0f)
  * and Creamy White (#EDE8DF) palette, widened by ~3% per side.
@@ -273,18 +298,37 @@ export default function BacktestWorkspace({
   isPreview,
   error,
   loading,
+  tickers = TICKER_OPTIONS,
+  externalRunRequest,
   onRun,
 }) {
+  const tickerList = Array.isArray(tickers) && tickers.length > 0 ? tickers : TICKER_OPTIONS
+
   const [activeView, setActiveView] = useState('overview')
   const [chartMode, setChartMode] = useState('equity')
   const [syncedConfig, setSyncedConfig] = useState(null)
   const [activeConfig, setActiveConfig] = useState({
     ticker: 'aapl.us',
     initial_capital: 10000,
+    commission_pct: 0.05,
     fast: 20,
     slow: 50,
-    position_pct: 50,
+    position_pct: 5,
+    start_date: '',
+    end_date: '',
   })
+
+  useEffect(() => {
+    if (!externalRunRequest) return
+    const next = {
+      ...activeConfig,
+      ...externalRunRequest,
+    }
+    setActiveConfig(next)
+    setSyncedConfig({ ...next, _ts: externalRunRequest._ts || Date.now() })
+    const payload = buildValidRunPayload(next)
+    if (payload) onRun(payload)
+  }, [externalRunRequest?._ts])
 
   const displayResult = result ?? previewResult
 
@@ -300,52 +344,40 @@ export default function BacktestWorkspace({
   const totalRet = displayResult?.metrics?.strategy?.total_return_pct ?? null
   const bhRet = displayResult?.metrics?.buyhold?.total_return_pct ?? null
   const activeTickerMeta =
-    TICKER_OPTIONS.find((item) => item.value === activeConfig.ticker) || TICKER_OPTIONS[0]
+    tickerList.find((item) => item.value === activeConfig.ticker) || tickerList[0]
 
   function selectTicker(nextTicker) {
     const next = { ...activeConfig, ticker: nextTicker }
     setActiveConfig(next)
     setSyncedConfig({ ...next, _ts: Date.now() })
+    if (!loading) {
+      const payload = buildValidRunPayload(next)
+      if (payload) onRun(payload)
+    }
   }
 
   function launchStrategyPreset(preset) {
     if (loading) return
     const cap = Number(activeConfig.initial_capital)
-    const validCapital = Number.isFinite(cap) && cap >= 100 && cap <= 100000000 ? cap : 10000
+    const comm = Number(activeConfig.commission_pct)
     const next = {
-      ticker: activeConfig.ticker,
-      initial_capital: validCapital,
+      ...activeConfig,
+      initial_capital: Number.isFinite(cap) && cap >= 100 && cap <= 100000000 ? cap : 10000,
+      commission_pct: Number.isFinite(comm) && comm >= 0 && comm <= 1 ? comm : 0.05,
       fast: preset.fast,
       slow: preset.slow,
       position_pct: preset.position_pct,
     }
     setActiveConfig(next)
     setSyncedConfig({ ...next, _ts: Date.now() })
-    onRun({
-      ...next,
-      commission_pct: 0.05,
-    })
+    const payload = buildValidRunPayload(next)
+    if (payload) onRun(payload)
   }
 
   function handleQuickRefresh() {
     if (loading) return
-    const fast = Number(activeConfig.fast)
-    const slow = Number(activeConfig.slow)
-    const pos = Number(activeConfig.position_pct)
-    const cap = Number(activeConfig.initial_capital)
-    if (!Number.isInteger(fast) || !Number.isInteger(slow) || fast < 2 || slow > 200 || fast >= slow) {
-      return
-    }
-    if (!Number.isFinite(pos) || pos < 1 || pos > 100) return
-    if (!Number.isFinite(cap) || cap < 100 || cap > 100000000) return
-    onRun({
-      ticker: activeConfig.ticker,
-      fast,
-      slow,
-      commission_pct: 0.05,
-      position_pct: pos,
-      initial_capital: cap,
-    })
+    const payload = buildValidRunPayload(activeConfig)
+    if (payload) onRun(payload)
   }
 
   function renderHeroCard(height) {
@@ -449,6 +481,7 @@ export default function BacktestWorkspace({
                 price={displayResult.price}
                 trades={displayResult.trades}
                 params={displayResult.params}
+                sma={displayResult.sma}
                 height={height}
               />
             )
@@ -666,7 +699,7 @@ export default function BacktestWorkspace({
 
                 {/* All 10 Symbols Selector Pill */}
                 <TickerDropdown
-                  options={TICKER_OPTIONS}
+                  options={tickerList}
                   value={activeConfig.ticker}
                   disabled={loading}
                   variant="pill"
@@ -769,6 +802,7 @@ export default function BacktestWorkspace({
                       <BacktestForm
                         onRun={onRun}
                         loading={loading}
+                        tickers={tickerList}
                         externalConfig={syncedConfig}
                         onConfigChange={setActiveConfig}
                       />

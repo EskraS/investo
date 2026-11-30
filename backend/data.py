@@ -24,10 +24,20 @@ HISTORY = "10y"
 MAX_AGE = timedelta(days=7)
 COLUMNS = ["date", "open", "high", "low", "close", "volume"]
 
-TICKERS = [  # whitelist: ten hardcoded symbols — anything else is an error
-    "aapl.us", "msft.us", "googl.us", "amzn.us", "nvda.us",
-    "spy.us", "qqq.us", "meta.us", "tsla.us", "jpm.us",
-]
+TICKER_META = {
+    "aapl.us": {"value": "aapl.us", "symbol": "AAPL", "name": "Apple Inc."},
+    "msft.us": {"value": "msft.us", "symbol": "MSFT", "name": "Microsoft Corp."},
+    "googl.us": {"value": "googl.us", "symbol": "GOOGL", "name": "Alphabet Inc."},
+    "amzn.us": {"value": "amzn.us", "symbol": "AMZN", "name": "Amazon.com"},
+    "nvda.us": {"value": "nvda.us", "symbol": "NVDA", "name": "NVIDIA Corp."},
+    "spy.us": {"value": "spy.us", "symbol": "SPY", "name": "SPDR S&P 500 ETF"},
+    "qqq.us": {"value": "qqq.us", "symbol": "QQQ", "name": "Invesco QQQ Trust"},
+    "meta.us": {"value": "meta.us", "symbol": "META", "name": "Meta Platforms"},
+    "tsla.us": {"value": "tsla.us", "symbol": "TSLA", "name": "Tesla Inc."},
+    "jpm.us": {"value": "jpm.us", "symbol": "JPM", "name": "JPMorgan Chase"},
+}
+
+TICKERS = list(TICKER_META.keys())  # whitelist: ten hardcoded symbols — anything else is an error
 
 
 def get_ohlcv(ticker: str):
@@ -83,3 +93,48 @@ def _download(ticker: str):
     if df.empty:
         raise ValueError(f"No clean rows for {ticker}")
     return df
+
+
+def get_quotes():
+    """Build latest bar summary and 8-point normalized sparklines for all whitelisted tickers."""
+    quotes = []
+    for idx, ticker in enumerate(TICKERS, start=1):
+        meta = TICKER_META[ticker]
+        try:
+            df = get_ohlcv(ticker)
+        except Exception:
+            continue
+        if df is None or df.empty:
+            continue
+
+        closes = df["close"].astype(float).tolist()
+        highs = df["high"].astype(float).tolist()
+        lows = df["low"].astype(float).tolist()
+
+        last_close = closes[-1]
+        prev_close = closes[-2] if len(closes) >= 2 else last_close
+        change_pct = ((last_close / prev_close) - 1.0) * 100.0 if prev_close else 0.0
+
+        tail = closes[-8:] if len(closes) >= 8 else closes
+        t_min = min(tail)
+        t_max = max(tail)
+        span = t_max - t_min
+        if span > 0:
+            spark = [round(0.15 + ((v - t_min) / span) * 0.78, 3) for v in tail]
+        else:
+            spark = [0.5 for _ in tail]
+        while len(spark) < 8:
+            spark.insert(0, spark[0])
+
+        quotes.append({
+            "id": f"{idx:02d}",
+            "value": ticker,
+            "symbol": meta["symbol"],
+            "name": meta["name"],
+            "price": round(last_close, 2),
+            "change": round(change_pct, 2),
+            "low": round(lows[-1], 2),
+            "high": round(highs[-1], 2),
+            "spark": spark,
+        })
+    return quotes

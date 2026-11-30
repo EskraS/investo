@@ -84,7 +84,7 @@ export function buildPreviewBacktest(initialCapital = 10000) {
   const fast = 20
   const slow = 50
   const commission_pct = 0.05
-  const position_pct = 50
+  const position_pct = 5
   const startingEquity = Number(initialCapital) || INITIAL_CASH
   const rate = commission_pct / 100
   const size = position_pct / 100
@@ -174,12 +174,30 @@ export function buildPreviewBacktest(initialCapital = 10000) {
   const stratEq = equity_curve.map((row) => row.strategy)
   const bhEq = equity_curve.map((row) => row.buyhold)
 
+  const sma = {
+    fast: fastSma
+      .map((val, idx) => (val !== null ? { date: price[idx].date, value: val } : null))
+      .filter(Boolean),
+    slow: slowSma
+      .map((val, idx) => (val !== null ? { date: price[idx].date, value: val } : null))
+      .filter(Boolean),
+  }
+
   return {
     ticker: 'aapl.us',
-    params: { fast, slow, commission_pct, position_pct, initial_capital: startingEquity },
+    params: {
+      fast,
+      slow,
+      commission_pct,
+      position_pct,
+      initial_capital: startingEquity,
+      start_date: null,
+      end_date: null,
+    },
     equity_curve,
     trades,
     price,
+    sma,
     metrics: {
       strategy: {
         total_return_pct: totalReturnPct(stratEq),

@@ -29,7 +29,7 @@ function computeRollingSma(priceRows, period) {
  * Underlying price series with Fast/Slow SMA overlays and buy/sell/forced-close markers
  * styled in Meridian's monochrome Obsidian & Bone palette.
  */
-export default function PriceChart({ price, trades, params, height = 310 }) {
+export default function PriceChart({ price, trades, params, sma, height = 310 }) {
   const containerRef = useRef(null)
   const latestBar = Array.isArray(price) && price.length > 0 ? price[price.length - 1] : null
   const [hoverBar, setHoverBar] = useState(null)
@@ -125,8 +125,17 @@ export default function PriceChart({ price, trades, params, height = 310 }) {
         lastValueVisible: false,
         crosshairMarkerVisible: false,
       })
-      fastSeries.setData(computeRollingSma(price, params.fast))
-      slowSeries.setData(computeRollingSma(price, params.slow))
+      const fastPoints =
+        Array.isArray(sma?.fast) && sma.fast.length > 0
+          ? sma.fast.map((row) => ({ time: row.date, value: row.value }))
+          : computeRollingSma(price, params.fast)
+      const slowPoints =
+        Array.isArray(sma?.slow) && sma.slow.length > 0
+          ? sma.slow.map((row) => ({ time: row.date, value: row.value }))
+          : computeRollingSma(price, params.slow)
+
+      fastSeries.setData(fastPoints)
+      slowSeries.setData(slowPoints)
     }
 
     const dateSet = new Set(price.map((p) => p.date))
@@ -202,7 +211,7 @@ export default function PriceChart({ price, trades, params, height = 310 }) {
       observer.disconnect()
       chart.remove()
     }
-  }, [price, trades, params?.fast, params?.slow, hasValidSma, height])
+  }, [price, trades, params?.fast, params?.slow, sma, hasValidSma, height])
 
   const displayBar = hoverBar ?? latestBar
 

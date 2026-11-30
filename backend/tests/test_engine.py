@@ -321,3 +321,27 @@ def test_commission_out_of_range_is_400():
       assert exc.value.status_code == 400
       assert "commission_pct" in exc.value.detail
 
+
+def test_custom_initial_capital_scales_equity_and_validates():
+   df = make_ohlcv()
+   base = run_backtest(df, fast=2, slow=3, commission_pct=0.05, position_pct=5)
+   custom = run_backtest(df, fast=2, slow=3, commission_pct=0.05, position_pct=5, initial_capital=25_000.0)
+
+   assert custom["equity_curve"][0]["strategy"] == 25_000.0
+   assert custom["equity_curve"][0]["buyhold"] == 25_000.0
+   assert custom["equity_curve"][-1]["strategy"] == pytest.approx(base["equity_curve"][-1]["strategy"] * 2.5)
+   assert custom["equity_curve"][-1]["buyhold"] == pytest.approx(base["equity_curve"][-1]["buyhold"] * 2.5)
+   assert custom["metrics"]["strategy"]["total_return_pct"] == pytest.approx(
+      base["metrics"]["strategy"]["total_return_pct"]
+   )
+
+   for bad_capital in (0, -500, 99, 100_000_001):
+      with pytest.raises(HTTPException) as exc:
+         backtest(BacktestRequest(
+            ticker="aapl.us", fast=20, slow=50,
+            commission_pct=0.05, position_pct=5, initial_capital=bad_capital,
+         ))
+      assert exc.value.status_code == 400
+      assert "initial_capital" in exc.value.detail
+
+

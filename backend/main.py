@@ -27,6 +27,7 @@ class BacktestRequest(BaseModel):
     slow: int
     commission_pct: float = Field(default=0.05)
     position_pct: float = Field(default=5.0)
+    initial_capital: float = Field(default=10_000.0)
 
 
 @app.get("/api/health")
@@ -48,9 +49,11 @@ def backtest(req: BacktestRequest):
         raise HTTPException(400, "position_pct must be between 1 and 100")
     if req.commission_pct < 0 or req.commission_pct > 1:
         raise HTTPException(400, "commission_pct must be between 0 and 1")
+    if req.initial_capital < 100 or req.initial_capital > 100_000_000:
+        raise HTTPException(400, "initial_capital must be between 100 and 100,000,000")
     df = get_ohlcv(req.ticker)
     result = run_backtest(
-        df, req.fast, req.slow, req.commission_pct, req.position_pct
+        df, req.fast, req.slow, req.commission_pct, req.position_pct, req.initial_capital
     )
     # Wrap the engine dict so the body matches the contract in PLAN.md.
     return {
@@ -60,6 +63,7 @@ def backtest(req: BacktestRequest):
             "slow": req.slow,
             "commission_pct": req.commission_pct,
             "position_pct": req.position_pct,
+            "initial_capital": req.initial_capital,
         },
         **result,
     }

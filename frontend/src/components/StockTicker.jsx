@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import { fetchQuotes } from '../api'
 
-const STOCKS = [
+const FALLBACK_STOCKS = [
   {
     id: '01',
+    value: 'aapl.us',
     symbol: 'AAPL',
     name: 'Apple Inc.',
     price: 228.45,
@@ -13,6 +15,7 @@ const STOCKS = [
   },
   {
     id: '02',
+    value: 'msft.us',
     symbol: 'MSFT',
     name: 'Microsoft Corp.',
     price: 426.18,
@@ -23,6 +26,7 @@ const STOCKS = [
   },
   {
     id: '03',
+    value: 'nvda.us',
     symbol: 'NVDA',
     name: 'NVIDIA Corp.',
     price: 138.9,
@@ -33,6 +37,7 @@ const STOCKS = [
   },
   {
     id: '04',
+    value: 'googl.us',
     symbol: 'GOOGL',
     name: 'Alphabet Inc.',
     price: 174.32,
@@ -43,6 +48,7 @@ const STOCKS = [
   },
   {
     id: '05',
+    value: 'amzn.us',
     symbol: 'AMZN',
     name: 'Amazon.com',
     price: 207.12,
@@ -53,6 +59,7 @@ const STOCKS = [
   },
   {
     id: '06',
+    value: 'meta.us',
     symbol: 'META',
     name: 'Meta Platforms',
     price: 589.4,
@@ -63,6 +70,7 @@ const STOCKS = [
   },
   {
     id: '07',
+    value: 'tsla.us',
     symbol: 'TSLA',
     name: 'Tesla Inc.',
     price: 342.65,
@@ -73,6 +81,7 @@ const STOCKS = [
   },
   {
     id: '08',
+    value: 'jpm.us',
     symbol: 'JPM',
     name: 'JPMorgan Chase',
     price: 241.08,
@@ -83,16 +92,18 @@ const STOCKS = [
   },
   {
     id: '09',
-    symbol: 'BRK.B',
-    name: 'Berkshire Hathaway',
-    price: 468.2,
-    change: 0.52,
-    low: 465.0,
-    high: 469.5,
+    value: 'qqq.us',
+    symbol: 'QQQ',
+    name: 'Invesco QQQ Trust',
+    price: 508.2,
+    change: 0.74,
+    low: 504.1,
+    high: 510.5,
     spark: [0.28, 0.36, 0.42, 0.39, 0.54, 0.66, 0.71, 0.79],
   },
   {
     id: '10',
+    value: 'spy.us',
     symbol: 'SPY',
     name: 'SPDR S&P 500 ETF',
     price: 596.75,
@@ -114,7 +125,7 @@ const SPARK_W = 64
 const SPARK_H = 24
 const RULER_TICKS = [0, 0.25, 0.5, 0.75, 1]
 const PINNED_STORAGE_KEY = 'meridian:pinned-stocks'
-const VALID_SYMBOLS = new Set(STOCKS.map((s) => s.symbol))
+const VALID_SYMBOLS = new Set(FALLBACK_STOCKS.map((s) => s.symbol))
 
 function loadPinnedSymbols() {
   try {
@@ -253,7 +264,7 @@ function StockCard({
   )
 }
 
-export default function StockTicker() {
+export default function StockTicker({ onBacktestTicker }) {
   const railRef = useRef(null)
   const trackRef = useRef(null)
   const physicsRef = useRef({
@@ -270,10 +281,27 @@ export default function StockTicker() {
     lastMoveTime: 0,
   })
 
+  const [stocks, setStocks] = useState(FALLBACK_STOCKS)
   const [filter, setFilter] = useState('all')
   const [pinnedSymbols, setPinnedSymbols] = useState(loadPinnedSymbols)
   const [hoveredSymbol, setHoveredSymbol] = useState(null)
   const [reducedMotion, setReducedMotion] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    fetchQuotes()
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.quotes) && res.quotes.length > 0) {
+          setStocks(res.quotes)
+        }
+      })
+      .catch(() => {
+        // Keep fallback quotes when backend is offline
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     try {
@@ -396,7 +424,7 @@ export default function StockTicker() {
   }
 
   const activeSymbol = hoveredSymbol || pinnedSymbols[pinnedSymbols.length - 1]
-  const activeStock = STOCKS.find((s) => s.symbol === activeSymbol) || STOCKS[0]
+  const activeStock = stocks.find((s) => s.symbol === activeSymbol) || stocks[0]
   const activeUp = activeStock.change >= 0
   const rangeSpan = activeStock.high - activeStock.low || 1
   const rangePct = clamp(((activeStock.price - activeStock.low) / rangeSpan) * 100, 0, 100)
@@ -447,7 +475,7 @@ export default function StockTicker() {
       >
         <div ref={trackRef} className="flex w-max">
           <div className="flex shrink-0">
-            {STOCKS.map((stock) => (
+            {stocks.map((stock) => (
               <StockCard
                 key={stock.symbol}
                 stock={stock}
@@ -461,7 +489,7 @@ export default function StockTicker() {
           </div>
           {!reducedMotion && (
             <div className="flex shrink-0" aria-hidden="true">
-              {STOCKS.map((stock) => (
+              {stocks.map((stock) => (
                 <StockCard
                   key={`dup-${stock.symbol}`}
                   stock={stock}
@@ -488,6 +516,16 @@ export default function StockTicker() {
             <span aria-hidden="true">{activeUp ? '▲' : '▼'}</span>{' '}
             {Math.abs(activeStock.change).toFixed(2)}%
           </span>
+          {onBacktestTicker && activeStock.value && (
+            <button
+              type="button"
+              data-cursor="hover"
+              onClick={() => onBacktestTicker(activeStock.value)}
+              className="cursor-pointer border border-[#0d0f0f]/30 px-2.5 py-0.5 text-[9.5px] font-medium text-[#0d0f0f] transition-colors duration-150 hover:bg-[#0d0f0f] hover:text-[#EDE8DF]"
+            >
+              Backtest {activeStock.symbol} →
+            </button>
+          )}
         </div>
 
         <div className="ml-auto flex items-center gap-2.5 tabular-nums text-[#0d0f0f]/65">

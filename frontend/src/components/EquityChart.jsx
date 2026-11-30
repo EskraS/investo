@@ -88,9 +88,8 @@ export default function EquityChart({ data, height = 310 }) {
     })
 
     const buyholdSeries = chart.addLineSeries({
-      color: 'rgba(237, 232, 223, 0.36)',
-      lineWidth: 1.5,
-      lineStyle: LineStyle.Dashed,
+      color: '#D4A359',
+      lineWidth: 2,
       priceFormat: { type: 'price', precision: 0, minMove: 1 },
       lastValueVisible: true,
       priceLineVisible: false,
@@ -149,11 +148,8 @@ export default function EquityChart({ data, height = 310 }) {
             <span className="h-2 w-2 rounded-full bg-[#EDE8DF]" aria-hidden="true" />
             <span>Strategy</span>
           </span>
-          <span className="inline-flex items-center gap-1.5 text-[#EDE8DF]/50">
-            <span
-              className="inline-block w-3 border-t border-dashed border-[#EDE8DF]/50"
-              aria-hidden="true"
-            />
+          <span className="inline-flex items-center gap-1.5 text-[#D4A359]">
+            <span className="h-2 w-2 rounded-full bg-[#D4A359]" aria-hidden="true" />
             <span>Buy &amp; Hold</span>
           </span>
         </div>
@@ -164,7 +160,7 @@ export default function EquityChart({ data, height = 310 }) {
             <span className="text-[#EDE8DF]">
               Strat <strong className="font-medium">{formatUsd(displayPoint.strategy)}</strong>
             </span>
-            <span className="text-[#EDE8DF]/55">
+            <span className="text-[#D4A359]">
               B&amp;H <strong className="font-medium">{formatUsd(displayPoint.buyhold)}</strong>
             </span>
           </div>

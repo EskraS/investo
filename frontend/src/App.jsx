@@ -4,7 +4,8 @@ import CustomCursor from './components/CustomCursor'
 import BacktestWorkspace from './components/BacktestWorkspace'
 import BacktestWordBridge from './components/BacktestWordBridge'
 import FooterSection from './components/FooterSection'
-import { runBacktest } from './api'
+import { TICKER_OPTIONS } from './components/BacktestForm'
+import { fetchTickers, runBacktest } from './api'
 import { buildPreviewBacktest } from './previewData'
 
 import HeroCandleChart from './components/HeroCandleChart'
@@ -16,18 +17,30 @@ export default function App() {
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [tickers, setTickers] = useState(TICKER_OPTIONS)
+  const [externalRunRequest, setExternalRunRequest] = useState(null)
 
   const previewResult = useMemo(() => buildPreviewBacktest(), [])
 
-  // Silently upgrade from preview to live backend data on initial mount if API is reachable
+  // Silently fetch backend ticker catalog and upgrade from preview to live backtest on mount
   useEffect(() => {
     let cancelled = false
+    fetchTickers()
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.tickers) && res.tickers.length > 0) {
+          setTickers(res.tickers)
+        }
+      })
+      .catch(() => {
+        // Keep local TICKER_OPTIONS fallback if offline
+      })
+
     runBacktest({
       ticker: 'aapl.us',
       fast: 20,
       slow: 50,
       commission_pct: 0.05,
-      position_pct: 50,
+      position_pct: 5,
       initial_capital: 10000,
     })
       .then((data) => {
@@ -36,6 +49,7 @@ export default function App() {
       .catch(() => {
         // Keep calm Preview Mode on initial load if backend is offline
       })
+
     return () => {
       cancelled = true
     }
@@ -54,19 +68,30 @@ export default function App() {
     }
   }
 
+  function jumpToBacktesterWith(partialConfig) {
+    setExternalRunRequest({ ...partialConfig, _ts: Date.now() })
+    const el = document.getElementById('method')
+    if (el) {
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' })
+    }
+  }
+
   return (
     <main>
       <Header />
       <CustomCursor />
       <HeroCandleChart />
-      <StockTicker />
-      <AboutSection />
+      <StockTicker onBacktestTicker={(ticker) => jumpToBacktesterWith({ ticker })} />
+      <AboutSection onApplyPositionPct={(position_pct) => jumpToBacktesterWith({ position_pct })} />
       <BacktestWorkspace
         result={result}
         previewResult={error ? null : previewResult}
         isPreview={!result && !error}
         error={error}
         loading={loading}
+        tickers={tickers}
+        externalRunRequest={externalRunRequest}
         onRun={handleRun}
       />
       <FooterSection />

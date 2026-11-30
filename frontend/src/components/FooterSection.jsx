@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { submitContact } from '../api'
 import meridianLogo from '../../svgs/meridian.svg'
 
 function smoothScrollTo(y) {
@@ -9,7 +10,8 @@ function smoothScrollTo(y) {
 export default function FooterSection() {
   const [email, setEmail] = useState('')
   const [message, setMessage] = useState('')
-  const [sent, setSent] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [savedId, setSavedId] = useState(null)
   const [formError, setFormError] = useState(null)
 
   function handleNavClick(e, id) {
@@ -30,8 +32,9 @@ export default function FooterSection() {
     })
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault()
+    if (submitting) return
     const trimmedEmail = email.trim()
     const trimmedMsg = message.trim()
     if (!trimmedEmail || !trimmedEmail.includes('@')) {
@@ -42,10 +45,18 @@ export default function FooterSection() {
       setFormError('Write a brief note before sending.')
       return
     }
+    setSubmitting(true)
     setFormError(null)
-    setSent(true)
-    setEmail('')
-    setMessage('')
+    try {
+      const res = await submitContact({ email: trimmedEmail, message: trimmedMsg })
+      setSavedId(res.id ?? true)
+      setEmail('')
+      setMessage('')
+    } catch (err) {
+      setFormError(err.message || 'Could not send note.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -105,18 +116,20 @@ export default function FooterSection() {
           {/* Minimal Talk-to-Us Form Card */}
           <div className="w-full lg:col-span-6 lg:ml-auto lg:max-w-[30rem]">
             <div className="meridian-card rounded-[18px] border border-[#EDE8DF]/12 border-t-[#EDE8DF]/20 bg-[#141818]/95 p-5 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.68)] sm:p-6">
-              {sent ? (
+              {savedId !== null ? (
                 <div className="py-6 text-center">
                   <p className="font-['Archivo','Helvetica_Neue',Arial,sans-serif] text-[17px] font-semibold text-[#EDE8DF]">
-                    Message received — thank you.
+                    {typeof savedId === 'number'
+                      ? `Message #${savedId} saved — thank you.`
+                      : 'Message saved — thank you.'}
                   </p>
                   <p className="mt-1.5 text-[13px] text-[#EDE8DF]/55">
-                    We will follow up shortly.
+                    Stored in SQLite (backend/data/contact.db).
                   </p>
                   <button
                     type="button"
                     data-cursor="hover"
-                    onClick={() => setSent(false)}
+                    onClick={() => setSavedId(null)}
                     className="mt-5 cursor-pointer rounded-full border border-[#EDE8DF]/20 px-4 py-1.5 text-[12px] font-medium text-[#EDE8DF]/80 transition-colors duration-150 hover:border-[#EDE8DF]/40 hover:text-[#EDE8DF]"
                   >
                     Send another
@@ -135,9 +148,10 @@ export default function FooterSection() {
                       id="contact-email"
                       type="email"
                       value={email}
+                      disabled={submitting}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@domain.com"
-                      className="mt-1.5 w-full rounded-[10px] border border-[#EDE8DF]/10 bg-[#0d0f0f] px-3.5 py-2.5 text-[13.5px] text-[#EDE8DF] placeholder:text-[#EDE8DF]/30 focus:border-[#EDE8DF]/35 focus:outline-none"
+                      className="mt-1.5 w-full rounded-[10px] border border-[#EDE8DF]/10 bg-[#0d0f0f] px-3.5 py-2.5 text-[13.5px] text-[#EDE8DF] placeholder:text-[#EDE8DF]/30 focus:border-[#EDE8DF]/35 focus:outline-none disabled:opacity-50"
                     />
                   </div>
 
@@ -152,9 +166,10 @@ export default function FooterSection() {
                       id="contact-message"
                       rows={3}
                       value={message}
+                      disabled={submitting}
                       onChange={(e) => setMessage(e.target.value)}
                       placeholder="Share your strategy or feedback..."
-                      className="mt-1.5 w-full resize-none rounded-[10px] border border-[#EDE8DF]/10 bg-[#0d0f0f] px-3.5 py-2.5 text-[13.5px] text-[#EDE8DF] placeholder:text-[#EDE8DF]/30 focus:border-[#EDE8DF]/35 focus:outline-none"
+                      className="mt-1.5 w-full resize-none rounded-[10px] border border-[#EDE8DF]/10 bg-[#0d0f0f] px-3.5 py-2.5 text-[13.5px] text-[#EDE8DF] placeholder:text-[#EDE8DF]/30 focus:border-[#EDE8DF]/35 focus:outline-none disabled:opacity-50"
                     />
                   </div>
 
@@ -166,10 +181,11 @@ export default function FooterSection() {
 
                   <button
                     type="submit"
+                    disabled={submitting}
                     data-cursor="hover"
-                    className="w-full cursor-pointer rounded-full bg-[#EDE8DF] px-5 py-2.5 font-['Archivo','Helvetica_Neue',Arial,sans-serif] text-[13.5px] font-semibold text-[#0d0f0f] transition-[background-color,transform] duration-150 hover:bg-[#EDE8DF]/90 active:scale-[0.98]"
+                    className="w-full cursor-pointer rounded-full bg-[#EDE8DF] px-5 py-2.5 font-['Archivo','Helvetica_Neue',Arial,sans-serif] text-[13.5px] font-semibold text-[#0d0f0f] transition-[background-color,opacity,transform] duration-150 hover:bg-[#EDE8DF]/90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    Send note
+                    {submitting ? 'Sending…' : 'Send note'}
                   </button>
                 </form>
               )}

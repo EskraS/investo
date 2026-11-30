@@ -96,7 +96,7 @@ export default function HeroCandleChart() {
     function drawFrame(cProg, fastProg, slowProg, vProg) {
       ctx.clearRect(0, 0, width, height)
 
-      // Subtle horizon hairline matching test-omni2 Hero proportion
+      // Subtle horizon hairline
       const horizonY = Math.floor(height * 0.58) + 0.5
       ctx.strokeStyle = HORIZON_COLOR
       ctx.lineWidth = 1

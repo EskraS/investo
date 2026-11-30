@@ -17,6 +17,8 @@ Rules:
 The loop is the product. Metrics and HTTP wait until the trades are right.
 """
 
+import math
+
 from metrics import (
     total_return_pct,
     cagr_pct,
@@ -57,7 +59,11 @@ def run_backtest(
     closes = df["close"].astype(float).tolist()
 
     # NaN SMAs compare as False, so no signal can fire before both exist.
-    above = (df["close"].rolling(fast).mean() > df["close"].rolling(slow).mean()).tolist()
+    fast_sma = df["close"].rolling(fast).mean()
+    slow_sma = df["close"].rolling(slow).mean()
+    above = (fast_sma > slow_sma).tolist()
+    fast_sma_list = fast_sma.tolist()
+    slow_sma_list = slow_sma.tolist()
 
     cash = starting_equity
     shares = 0.0
@@ -136,9 +142,23 @@ def run_backtest(
         },
     }
 
+    sma = {
+        "fast": [
+            {"date": d, "value": float(v)}
+            for d, v in zip(dates, fast_sma_list)
+            if v is not None and not math.isnan(v)
+        ],
+        "slow": [
+            {"date": d, "value": float(v)}
+            for d, v in zip(dates, slow_sma_list)
+            if v is not None and not math.isnan(v)
+        ],
+    }
+
     return {
         "equity_curve": equity_curve,
         "trades": trades,
         "price": price,
+        "sma": sma,
         "metrics": metrics,
     }

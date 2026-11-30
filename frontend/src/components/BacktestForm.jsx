@@ -27,6 +27,13 @@ const CAPITAL_PRESETS = [
   { label: '$100K', value: 100000 },
 ]
 
+const HORIZON_PRESETS = [
+  { label: '1Y', years: 1 },
+  { label: '3Y', years: 3 },
+  { label: '5Y', years: 5 },
+  { label: '10Y', years: null },
+]
+
 const POSITION_STOPS = [5, 25, 50, 100]
 
 const CAPITAL_FMT = new Intl.NumberFormat('en-US', {
@@ -39,14 +46,24 @@ function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v))
 }
 
-function validateInputs(fastRaw, slowRaw, posRaw, capitalRaw) {
+function yearsAgoIso(years) {
+  const d = new Date()
+  d.setFullYear(d.getFullYear() - years)
+  return d.toISOString().slice(0, 10)
+}
+
+function validateInputs(fastRaw, slowRaw, posRaw, capitalRaw, commRaw, startDate, endDate) {
   const fast = Number(fastRaw)
   const slow = Number(slowRaw)
   const pos = Number(posRaw)
   const capital = Number(capitalRaw)
+  const comm = Number(commRaw)
 
   if (capitalRaw === '' || !Number.isFinite(capital) || capital < 100 || capital > 100000000) {
     return 'Initial equity must be between $100 and $100,000,000.'
+  }
+  if (commRaw === '' || !Number.isFinite(comm) || comm < 0 || comm > 1) {
+    return 'Commission must be between 0% and 1%.'
   }
   if (fastRaw === '' || !Number.isFinite(fast) || !Number.isInteger(fast)) {
     return 'Fast SMA must be a whole number.'
@@ -66,19 +83,35 @@ function validateInputs(fastRaw, slowRaw, posRaw, capitalRaw) {
   if (posRaw === '' || !Number.isFinite(pos) || pos < 1 || pos > 100) {
     return 'Position size must be between 1% and 100%.'
   }
+  if (startDate && endDate && startDate >= endDate) {
+    return 'Start date must be before end date.'
+  }
   return null
 }
 
 /**
  * Meridian monochrome strategy configuration card with custom Initial Equity,
- * SMA window controls, 1:1 pointer-captured position scrubber, and creamy white Run CTA.
+ * Commission %, SMA window controls, 1:1 pointer-captured position scrubber,
+ * and optional Date Range filtering.
  */
-export default function BacktestForm({ onRun, loading, externalConfig, onConfigChange }) {
+export default function BacktestForm({
+  onRun,
+  loading,
+  tickers = TICKER_OPTIONS,
+  externalConfig,
+  onConfigChange,
+}) {
+  const tickerList = Array.isArray(tickers) && tickers.length > 0 ? tickers : TICKER_OPTIONS
+
   const [ticker, setTicker] = useState('aapl.us')
   const [initialCapital, setInitialCapital] = useState(10000)
+  const [commissionPct, setCommissionPct] = useState(0.05)
   const [fast, setFast] = useState(20)
   const [slow, setSlow] = useState(50)
-  const [positionPct, setPositionPct] = useState(50)
+  const [positionPct, setPositionPct] = useState(5)
+  const [startDate, setStartDate] = useState('')
+  const [endDate, setEndDate] = useState('')
+  const [activeHorizon, setActiveHorizon] = useState('10Y')
   const [isScrubbing, setIsScrubbing] = useState(false)
 
   const sliderTrackRef = useRef(null)
@@ -89,15 +122,23 @@ export default function BacktestForm({ onRun, loading, externalConfig, onConfigC
     if (externalConfig.initial_capital !== undefined) {
       setInitialCapital(externalConfig.initial_capital)
     }
+    if (externalConfig.commission_pct !== undefined) {
+      setCommissionPct(externalConfig.commission_pct)
+    }
     if (externalConfig.fast !== undefined) setFast(externalConfig.fast)
     if (externalConfig.slow !== undefined) setSlow(externalConfig.slow)
     if (externalConfig.position_pct !== undefined) setPositionPct(externalConfig.position_pct)
+    if (externalConfig.start_date !== undefined) setStartDate(externalConfig.start_date || '')
+    if (externalConfig.end_date !== undefined) setEndDate(externalConfig.end_date || '')
   }, [
     externalConfig?.ticker,
     externalConfig?.initial_capital,
+    externalConfig?.commission_pct,
     externalConfig?.fast,
     externalConfig?.slow,
     externalConfig?.position_pct,
+    externalConfig?.start_date,
+    externalConfig?.end_date,
     externalConfig?._ts,
   ])
 
@@ -105,21 +146,33 @@ export default function BacktestForm({ onRun, loading, externalConfig, onConfigC
     onConfigChange?.({
       ticker: next.ticker ?? ticker,
       initial_capital: next.initial_capital ?? initialCapital,
+      commission_pct: next.commission_pct ?? commissionPct,
       fast: next.fast ?? fast,
       slow: next.slow ?? slow,
       position_pct: next.position_pct ?? positionPct,
+      start_date: next.start_date ?? startDate,
+      end_date: next.end_date ?? endDate,
     })
   }
 
-  const validationError = validateInputs(fast, slow, positionPct, initialCapital)
+  const validationError = validateInputs(
+    fast,
+    slow,
+    positionPct,
+    initialCapital,
+    commissionPct,
+    startDate,
+    endDate
+  )
   const numericFast = Number(fast)
   const numericSlow = Number(slow)
   const numericPos = Number.isFinite(Number(positionPct))
     ? clamp(Number(positionPct), 1, 100)
     : 5
   const numericCapital = Number.isFinite(Number(initialCapital)) ? Number(initialCapital) : 10000
+  const numericComm = Number.isFinite(Number(commissionPct)) ? Number(commissionPct) : 0.05
   const sliderRatio = ((numericPos - 1) / 99) * 100
-  const selectedMeta = TICKER_OPTIONS.find((item) => item.value === ticker) || TICKER_OPTIONS[0]
+  const selectedMeta = tickerList.find((item) => item.value === ticker) || tickerList[0]
 
   function updateTicker(nextTicker) {
     setTicker(nextTicker)
@@ -129,6 +182,11 @@ export default function BacktestForm({ onRun, loading, externalConfig, onConfigC
   function updateCapital(nextCapital) {
     setInitialCapital(nextCapital)
     emitChange({ initial_capital: nextCapital })
+  }
+
+  function updateCommission(nextComm) {
+    setCommissionPct(nextComm)
+    emitChange({ commission_pct: nextComm })
   }
 
   function updateFast(nextFast) {
@@ -144,6 +202,21 @@ export default function BacktestForm({ onRun, loading, externalConfig, onConfigC
   function updatePosition(nextPos) {
     setPositionPct(nextPos)
     emitChange({ position_pct: nextPos })
+  }
+
+  function updateDates(nextStart, nextEnd, nextHorizon = 'custom') {
+    setStartDate(nextStart)
+    setEndDate(nextEnd)
+    setActiveHorizon(nextHorizon)
+    emitChange({ start_date: nextStart, end_date: nextEnd })
+  }
+
+  function applyHorizonPreset(preset) {
+    if (preset.years === null) {
+      updateDates('', '', '10Y')
+      return
+    }
+    updateDates(yearsAgoIso(preset.years), '', preset.label)
   }
 
   function stepFast(delta) {
@@ -209,9 +282,11 @@ export default function BacktestForm({ onRun, loading, externalConfig, onConfigC
       ticker,
       fast: Number(fast),
       slow: Number(slow),
-      commission_pct: 0.05,
+      commission_pct: Number(commissionPct),
       position_pct: Number(positionPct),
       initial_capital: Number(initialCapital),
+      start_date: startDate || null,
+      end_date: endDate || null,
     })
   }
 
@@ -233,7 +308,7 @@ export default function BacktestForm({ onRun, loading, externalConfig, onConfigC
         </div>
 
         {/* Recessed Well 1: Instrument */}
-        <div className="mt-3.5 rounded-[14px] border border-[#EDE8DF]/10 bg-[#0d0f0f] px-3.5 py-2.5 transition-colors duration-200 focus-within:border-[#EDE8DF]/30 hover:border-[#EDE8DF]/20">
+        <div className="mt-3 rounded-[14px] border border-[#EDE8DF]/10 bg-[#0d0f0f] px-3.5 py-2.5 transition-colors duration-200 focus-within:border-[#EDE8DF]/30 hover:border-[#EDE8DF]/20">
           <div className="flex items-center justify-between gap-2">
             <label htmlFor="bt-ticker" className="text-[11px] font-medium text-[#EDE8DF]/50">
               Ticker
@@ -245,7 +320,7 @@ export default function BacktestForm({ onRun, loading, externalConfig, onConfigC
           <div className="mt-1">
             <TickerDropdown
               id="bt-ticker"
-              options={TICKER_OPTIONS}
+              options={tickerList}
               value={ticker}
               disabled={loading}
               variant="well"
@@ -255,11 +330,11 @@ export default function BacktestForm({ onRun, loading, externalConfig, onConfigC
           </div>
         </div>
 
-        {/* Recessed Well 2: Initial Equity */}
-        <div className="mt-2.5 rounded-[14px] border border-[#EDE8DF]/10 bg-[#0d0f0f] p-3 transition-colors duration-200 focus-within:border-[#EDE8DF]/30 hover:border-[#EDE8DF]/20">
+        {/* Recessed Well 2: Initial Equity + Commission % */}
+        <div className="mt-2.5 rounded-[14px] border border-[#EDE8DF]/10 bg-[#0d0f0f] p-3">
           <div className="flex items-center justify-between gap-2">
             <label htmlFor="bt-capital" className="text-[11px] font-medium text-[#EDE8DF]/50">
-              Initial Equity
+              Initial Equity &amp; Fee
             </label>
             <div className="flex items-center gap-1" role="group" aria-label="Initial equity presets">
               {CAPITAL_PRESETS.map((preset) => {
@@ -285,27 +360,54 @@ export default function BacktestForm({ onRun, loading, externalConfig, onConfigC
             </div>
           </div>
 
-          <div className="mt-1.5 flex items-center gap-1.5 rounded-[10px] border border-[#EDE8DF]/10 bg-[#141818]/90 px-3 py-1.5 focus-within:border-[#EDE8DF]/30">
-            <span className="font-['Spline_Sans_Mono',ui-monospace,monospace] text-[13px] text-[#EDE8DF]/50">
-              $
-            </span>
-            <input
-              id="bt-capital"
-              type="number"
-              min={100}
-              max={100000000}
-              step={100}
-              value={initialCapital}
-              disabled={loading}
-              onChange={(e) => {
-                const val = e.target.value
-                updateCapital(val === '' ? '' : Number(val))
-              }}
-              className="no-spinner w-full bg-transparent font-['Spline_Sans_Mono',ui-monospace,monospace] text-[14px] font-medium tabular-nums text-[#EDE8DF] focus:outline-none disabled:opacity-50"
-            />
-            <span className="font-['Spline_Sans_Mono',ui-monospace,monospace] text-[10.5px] text-[#EDE8DF]/40">
-              USD
-            </span>
+          <div className="mt-1.5 grid grid-cols-12 gap-2">
+            <div className="col-span-7 flex items-center gap-1.5 rounded-[10px] border border-[#EDE8DF]/10 bg-[#141818]/90 px-3 py-1.5 focus-within:border-[#EDE8DF]/30">
+              <span className="font-['Spline_Sans_Mono',ui-monospace,monospace] text-[12.5px] text-[#EDE8DF]/50">
+                $
+              </span>
+              <input
+                id="bt-capital"
+                type="number"
+                min={100}
+                max={100000000}
+                step={100}
+                value={initialCapital}
+                disabled={loading}
+                onChange={(e) => {
+                  const val = e.target.value
+                  updateCapital(val === '' ? '' : Number(val))
+                }}
+                className="no-spinner w-full bg-transparent font-['Spline_Sans_Mono',ui-monospace,monospace] text-[13.5px] font-medium tabular-nums text-[#EDE8DF] focus:outline-none disabled:opacity-50"
+              />
+            </div>
+
+            <div className="col-span-5 flex items-center justify-between gap-1 rounded-[10px] border border-[#EDE8DF]/10 bg-[#141818]/90 px-2.5 py-1.5 focus-within:border-[#EDE8DF]/30">
+              <label
+                htmlFor="bt-commission"
+                className="font-['Spline_Sans_Mono',ui-monospace,monospace] text-[10px] text-[#EDE8DF]/45"
+              >
+                Fee
+              </label>
+              <div className="flex items-center gap-0.5">
+                <input
+                  id="bt-commission"
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={commissionPct}
+                  disabled={loading}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    updateCommission(val === '' ? '' : Number(val))
+                  }}
+                  className="no-spinner w-12 bg-transparent text-right font-['Spline_Sans_Mono',ui-monospace,monospace] text-[13px] font-medium tabular-nums text-[#EDE8DF] focus:outline-none disabled:opacity-50"
+                />
+                <span className="font-['Spline_Sans_Mono',ui-monospace,monospace] text-[10.5px] text-[#EDE8DF]/45">
+                  %
+                </span>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -338,11 +440,11 @@ export default function BacktestForm({ onRun, loading, externalConfig, onConfigC
           </div>
 
           <div className="mt-2 grid grid-cols-2 gap-2.5">
-            <div className="rounded-[10px] border border-[#EDE8DF]/10 bg-[#141818]/90 px-2.5 py-2 transition-colors duration-200 focus-within:border-[#EDE8DF]/30">
+            <div className="rounded-[10px] border border-[#EDE8DF]/10 bg-[#141818]/90 px-2.5 py-1.5 transition-colors duration-200 focus-within:border-[#EDE8DF]/30">
               <label htmlFor="bt-fast" className="block text-[10.5px] text-[#EDE8DF]/50">
                 Fast SMA
               </label>
-              <div className="mt-1 flex items-center justify-between gap-1">
+              <div className="mt-0.5 flex items-center justify-between gap-1">
                 <button
                   type="button"
                   disabled={loading || numericFast <= 2}
@@ -384,11 +486,11 @@ export default function BacktestForm({ onRun, loading, externalConfig, onConfigC
               </div>
             </div>
 
-            <div className="rounded-[10px] border border-[#EDE8DF]/10 bg-[#141818]/90 px-2.5 py-2 transition-colors duration-200 focus-within:border-[#EDE8DF]/30">
+            <div className="rounded-[10px] border border-[#EDE8DF]/10 bg-[#141818]/90 px-2.5 py-1.5 transition-colors duration-200 focus-within:border-[#EDE8DF]/30">
               <label htmlFor="bt-slow" className="block text-[10.5px] text-[#EDE8DF]/50">
                 Slow SMA
               </label>
-              <div className="mt-1 flex items-center justify-between gap-1">
+              <div className="mt-0.5 flex items-center justify-between gap-1">
                 <button
                   type="button"
                   disabled={loading || numericSlow <= 3}
@@ -448,14 +550,14 @@ export default function BacktestForm({ onRun, loading, externalConfig, onConfigC
                 type="number"
                 min={1}
                 max={100}
-                step={1}
+                step="any"
                 value={positionPct}
                 disabled={loading}
                 onChange={(e) => {
                   const val = e.target.value
                   updatePosition(val === '' ? '' : Number(val))
                 }}
-                className="no-spinner w-9 bg-transparent text-right font-['Spline_Sans_Mono',ui-monospace,monospace] text-[13px] font-medium tabular-nums text-[#EDE8DF] focus:outline-none disabled:opacity-50"
+                className="no-spinner w-10 bg-transparent text-right font-['Spline_Sans_Mono',ui-monospace,monospace] text-[13px] font-medium tabular-nums text-[#EDE8DF] focus:outline-none disabled:opacity-50"
               />
               <span className="font-['Spline_Sans_Mono',ui-monospace,monospace] text-[11px] text-[#EDE8DF]/45">
                 %
@@ -477,7 +579,7 @@ export default function BacktestForm({ onRun, loading, externalConfig, onConfigC
             onPointerUp={handleSliderPointerUp}
             onPointerCancel={handleSliderPointerUp}
             onKeyDown={handleSliderKeyDown}
-            className="relative mt-1.5 flex h-7 w-full cursor-pointer touch-none items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EDE8DF]"
+            className="relative mt-1.5 flex h-6 w-full cursor-pointer touch-none items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EDE8DF]"
           >
             <div className="relative h-[4px] w-full overflow-hidden rounded-full bg-[#EDE8DF]/14">
               <div
@@ -521,6 +623,65 @@ export default function BacktestForm({ onRun, loading, externalConfig, onConfigC
           </div>
         </div>
 
+        {/* Recessed Well 5: Date Range */}
+        <div className="mt-2.5 rounded-[14px] border border-[#EDE8DF]/10 bg-[#0d0f0f] p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-[#EDE8DF]/50">Date Range</span>
+            <div className="flex items-center gap-1" role="group" aria-label="History horizon presets">
+              {HORIZON_PRESETS.map((preset) => {
+                const active = activeHorizon === preset.label
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    disabled={loading}
+                    data-cursor="hover"
+                    aria-pressed={active}
+                    onClick={() => applyHorizonPreset(preset)}
+                    className={`cursor-pointer rounded-full px-2 py-0.5 font-['Spline_Sans_Mono',ui-monospace,monospace] text-[10px] tabular-nums transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-45 ${
+                      active
+                        ? 'bg-[#EDE8DF]/18 text-[#EDE8DF]'
+                        : 'text-[#EDE8DF]/45 hover:bg-[#EDE8DF]/[0.07] hover:text-[#EDE8DF]/85'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <div className="rounded-[9px] border border-[#EDE8DF]/10 bg-[#141818]/90 px-2.5 py-1 focus-within:border-[#EDE8DF]/30">
+              <label htmlFor="bt-start-date" className="block text-[9.5px] text-[#EDE8DF]/45">
+                From
+              </label>
+              <input
+                id="bt-start-date"
+                type="date"
+                value={startDate}
+                disabled={loading}
+                onChange={(e) => updateDates(e.target.value, endDate, 'custom')}
+                className="w-full bg-transparent font-['Spline_Sans_Mono',ui-monospace,monospace] text-[11px] text-[#EDE8DF] [color-scheme:dark] focus:outline-none disabled:opacity-50"
+              />
+            </div>
+
+            <div className="rounded-[9px] border border-[#EDE8DF]/10 bg-[#141818]/90 px-2.5 py-1 focus-within:border-[#EDE8DF]/30">
+              <label htmlFor="bt-end-date" className="block text-[9.5px] text-[#EDE8DF]/45">
+                To
+              </label>
+              <input
+                id="bt-end-date"
+                type="date"
+                value={endDate}
+                disabled={loading}
+                onChange={(e) => updateDates(startDate, e.target.value, 'custom')}
+                className="w-full bg-transparent font-['Spline_Sans_Mono',ui-monospace,monospace] text-[11px] text-[#EDE8DF] [color-scheme:dark] focus:outline-none disabled:opacity-50"
+              />
+            </div>
+          </div>
+        </div>
+
         {/* Inline Validation */}
         {validationError && (
           <div
@@ -549,7 +710,7 @@ export default function BacktestForm({ onRun, loading, externalConfig, onConfigC
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#EDE8DF]/45">
           <span className="tabular-nums">{CAPITAL_FMT.format(numericCapital)} capital</span>
           <span aria-hidden="true">·</span>
-          <span className="tabular-nums">0.05% fee</span>
+          <span className="tabular-nums">{numericComm.toFixed(2)}% fee</span>
           <span aria-hidden="true">·</span>
           <span>Next-day open</span>
         </div>
